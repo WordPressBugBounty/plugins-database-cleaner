@@ -11,6 +11,9 @@ class Meow_DBCLNR_Support_MeowApps {
     'mgl_' => [ 'meow-gallery', 'Meow Gallery' ],
     'mwflow_' => [ 'meow-workflow', 'Meow Workflow' ],
     'mwcode_' => [ 'code-engine', 'Code Engine' ],
+    'mwseo_' => [ 'seo-engine', 'SEO Engine' ],
+    'mwmail_' => [ 'meow-mailer', 'Meow Mailer' ],
+    'mwaff_' => [ 'meow-affiliates', 'Meow Affiliates' ],
   ];
 
   // Media Cleaner's original table, from before the mclean_ prefix existed.

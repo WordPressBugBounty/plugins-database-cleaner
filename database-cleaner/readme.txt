@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.4.8
+Stable tag: 1.4.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -52,6 +52,11 @@ I'm open to feedback and would be thrilled to discuss how Database Cleaner can b
 5. Clean up scheduled tasks left behind by plugins you no longer use.
 
 == Changelog ==
+
+= 1.4.9 (2026/12/07) =
+* Add: Recognize the tables of SEO Engine, Meow Mailer and Meow Affiliates.
+* Update: Expanded the known plugins list for tables, options, crons and post types.
+* Update: Refreshed the shared dashboard and admin components.
 
 = 1.4.8 (2026/10/30) =
 * Fix: Security: A crafted table name could delete core tables, and core tables of every site in a network are now protected.
