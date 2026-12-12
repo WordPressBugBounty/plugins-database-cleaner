@@ -162,7 +162,48 @@ class Meow_DBCLNR_Support
       $status = apply_filters( "dbclnr_check_support_for_{$kind}", $status, $item_name, $active_plugins );
     }
 
+    // Still unknown: tell the user if the Pro database recognizes it. This is only a hint,
+    // the name of the plugin is not in this version.
+    if ( $status['status'] === 'n/a' && $this->is_known_by_pro( $kind, $item_name ) ) {
+      $status['knownByPro'] = true;
+    }
+
     return $status;
+  }
+
+  // pro_index.bin holds the first 4 bytes of md5("kind|name") for every item the Pro database
+  // recognizes, sorted (built by extractor/index.js). No plugin name, no item name. A 4-byte
+  // hash can collide: about 1 unknown item in 60,000 gets the hint by mistake.
+  // Prefix rules (like "edd_sl_...") are hashed as "kind^|prefix", and a prefix always ends
+  // with "_" or ".".
+  function is_known_by_pro( $kind, $item_name ) {
+    static $index = null;
+    if ( apply_filters( DBCLNR_PREFIX . '_meowapps_is_registered', false, DBCLNR_PREFIX )
+      || $this->core->get_option( 'hide_pro_hints' ) ) {
+      return false;
+    }
+    if ( $index === null ) {
+      $file = dirname( __FILE__ ) . '/support/pro_index.bin';
+      $index = file_exists( $file ) ? (string) file_get_contents( $file ) : '';
+    }
+    $keys = [ $kind . '|' . $item_name ];
+    if ( preg_match_all( '/[_.]/', $item_name, $matches, PREG_OFFSET_CAPTURE ) ) {
+      foreach ( array_slice( $matches[0], 0, 8 ) as $match ) {
+        $keys[] = $kind . '^|' . substr( $item_name, 0, $match[1] + 1 );
+      }
+    }
+    foreach ( $keys as $key ) {
+      $hash = substr( md5( $key, true ), 0, 4 );
+      $low = 0;
+      $high = intdiv( strlen( $index ), 4 ) - 1;
+      while ( $low <= $high ) {
+        $mid = ( $low + $high ) >> 1;
+        $cmp = strcmp( substr( $index, $mid * 4, 4 ), $hash );
+        if ( $cmp === 0 ) { return true; }
+        if ( $cmp < 0 ) { $low = $mid + 1; } else { $high = $mid - 1; }
+      }
+    }
+    return false;
   }
 
   function check_table_info( $table_name )

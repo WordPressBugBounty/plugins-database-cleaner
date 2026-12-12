@@ -659,6 +659,7 @@ class Meow_DBCLNR_Core
 			'mode' => 'easy',
 			'enable_protected_deletion' => false,
 			'hide_message' => false,
+			'hide_pro_hints' => false, // No 'Identified in Pro' in the Used By columns
 			'migrated_option_names' => true, // Flag whether it has migrated option's name or not
 			'delay' => 100,
 			'sweeper_enabled' => false,

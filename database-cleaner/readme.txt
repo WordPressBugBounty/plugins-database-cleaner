@@ -3,9 +3,9 @@ Contributors: TigrouMeow
 Tags: cleanup, database, optimization, optimize, transients
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.4.9
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,11 +23,15 @@ https://www.youtube.com/watch?v=98jjJZO37xQ
 
 - Easy Mode & Expert Mode: Whether you're a beginner or a pro, there's a mode for you. Easy mode simplifies everything, while Expert mode gives you full control.
 - One-Click Cleaning: Save time with automatic cleaning. Just one click, and your database is tidy and optimized.
-- Smart Data Management: Understand how plugins or themes use your data. The Pro Version offers even deeper insights.
+- Smart Data Management: Understand how plugins or themes use your data. The free version identifies WordPress and the most common plugins, and you can assign any other item to a plugin yourself. The Pro Version comes with a much larger database.
 - Detailed Statistics: Keep an eye on your database size with comprehensive stats and history tracking.
 - Effortless Data Browsing: Explore and categorize your data with ease. Find what you need without any hassle.
 - Big Database Handling: Perfect for large databases, it uses smooth, error-free asynchronous requests to manage heavy tasks.
 - In-Depth Analysis: Specialized tools to analyze and monitor your data across Post Types, Tables, Options, and Cron Jobs.
+
+== Free and Pro ==
+
+The free version is complete: every cleaning, optimization and analysis feature works without the Pro Version, and nothing in it is locked. The Pro Version adds, among other things, a much larger "Used By" database covering thousands of plugins. That database is not included in the free version. When an item is unknown to the free version but identified by the Pro database, the Used By column says so ("Identified in Pro"), and you can still assign the plugin yourself. To do this, the free version ships a small file of anonymous hashes: it contains no plugin names, it is checked locally, and nothing is sent to any server.
 
 == Why another Database Cleaner? ==
 
@@ -52,6 +56,11 @@ I'm open to feedback and would be thrilled to discuss how Database Cleaner can b
 5. Clean up scheduled tasks left behind by plugins you no longer use.
 
 == Changelog ==
+
+= 1.5.0 (2026/12/12) =
+* Add: New Meow Apps dashboard shared across the plugins.
+* Add: Used By columns now flag unrecognized items that the extended database identifies, with a setting to hide those hints.
+* Update: Used By columns show a blue check for plugins assigned manually.
 
 = 1.4.9 (2026/12/07) =
 * Add: Recognize the tables of SEO Engine, Meow Mailer and Meow Affiliates.
