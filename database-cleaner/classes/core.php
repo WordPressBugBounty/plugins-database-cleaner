@@ -122,6 +122,9 @@ class Meow_DBCLNR_Core
 	}
 
 	function get_metadata_tables() {
+		if ( !$this->can_access_network() ) {
+			return array_diff_key( $this->metadata_tables, [ 'User Meta' => true ] );
+		}
 		return $this->metadata_tables;
 	}
 
@@ -132,6 +135,12 @@ class Meow_DBCLNR_Core
 	 */
 	function can_access_settings() {
 		return apply_filters( 'dbclnr_allow_setup', current_user_can( 'manage_options' ) );
+	}
+
+	// On a network, the admin of one site must not reach the others. What the sites share (the users,
+	// the tables of other sites) and what has no limit (custom SQL) are for the super admins.
+	function can_access_network() {
+		return !is_multisite() || is_super_admin();
 	}
 
 	function can_access_features() {
@@ -153,7 +162,9 @@ class Meow_DBCLNR_Core
 		$before_date = new DateTime( '-' . $age_threshold );
 			$where_type = "";
 			$where_status = "";
-			if ($post_type) {
+			// A post can have an empty type (after a damaged import): without its own condition,
+			// cleaning that type would delete the posts of every type.
+			if ( $post_type !== null ) {
 				$where_type = $wpdb->prepare( " AND post_type = %s ", $post_type );
 			}
 			if ($post_status) {
@@ -221,8 +232,15 @@ class Meow_DBCLNR_Core
 		), ARRAY_A );
 	}
 
+	private function assert_custom_queries() {
+		if ( !$this->can_access_network() ) {
+			throw new RuntimeException( __( 'On a network, only a super admin can run custom queries.', 'database-cleaner' ) );
+		}
+	}
+
 	function do_custom_query_count( $query ) {
 		global $wpdb;
+		$this->assert_custom_queries();
 		$result = $wpdb->get_var( $query );
 		if ( $result === null ) {
 			throw new RuntimeException($wpdb->last_error);
@@ -232,6 +250,7 @@ class Meow_DBCLNR_Core
 
 	function do_custom_query_delete( $query ) {
 		global $wpdb;
+		$this->assert_custom_queries();
 		$result = $wpdb->query( $query );
 		if ( $result === false ) {
 			throw new RuntimeException($wpdb->last_error);
@@ -740,6 +759,10 @@ class Meow_DBCLNR_Core
 
 	function update_options( $options ) {
 		$previous_options = $this->get_all_options();
+		if ( !$this->can_access_network() ) {
+			// A super admin could run what was written here.
+			$options['custom_queries'] = $previous_options['custom_queries'];
+		}
 		$updated = update_option( $this->option_name, $options, false );
 		$options = $this->sanitize_options();
 		if ( $updated ) {

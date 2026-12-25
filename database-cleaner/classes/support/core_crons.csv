@@ -13,3 +13,9 @@ wp_update_plugins
 wp_update_themes
 wp_update_user_counts
 publish_future_post
+do_pings
+importer_scheduled_cleanup
+wp_maybe_auto_update
+wp_privacy_personal_data_cleanup_requests
+wp_split_shared_term_batch
+wp_update_comment_type_batch

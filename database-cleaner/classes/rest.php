@@ -274,7 +274,9 @@ class Meow_DBCLNR_Rest
 	}
 
 	function rest_db_sizes() {
-		$db_sizes = $this->core->get_tables_size();
+		$db_sizes = array_values( array_filter( $this->core->get_tables_size(), function ( $row ) {
+			return $this->admin->can_access_table( $row['table'] );
+		} ) );
 		$data = $this->add_table_info_data($db_sizes);
 		return new WP_REST_Response( [
 			'success' => true,

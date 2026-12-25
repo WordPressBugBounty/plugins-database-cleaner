@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,6 +56,15 @@ I'm open to feedback and would be thrilled to discuss how Database Cleaner can b
 5. Clean up scheduled tasks left behind by plugins you no longer use.
 
 == Changelog ==
+
+= 1.5.1 (2026/12/25) =
+* Fix: Security: Hardened the user role checks and the isolation of other sites on a network.
+* Update: Added more WordPress core options, crons, post types, post meta and user meta to the known lists.
+* Update: Dashboard: Refreshed the shared dashboard screen.
+* Fix: Cleaning: Post types and options with a similar or empty name are no longer touched.
+* 🎵 Discuss with others about Database Cleaner on [the Discord](https://discord.gg/bHDGh38).
+* 🌴 Keep us motivated with [a little review here](https://wordpress.org/support/plugin/database-cleaner/reviews/). Thank you!
+* 🥰 If you want to help us, check our [Patreon](https://www.patreon.com/meowapps). Thank you!
 
 = 1.5.0 (2026/12/12) =
 * Add: New Meow Apps dashboard shared across the plugins.

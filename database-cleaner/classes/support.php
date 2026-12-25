@@ -228,6 +228,15 @@ class Meow_DBCLNR_Support
 	}
 
   function check_metadata_info( $metadata_key ) {
-    return $this->check_support( $metadata_key, $this->get_metadata_to_plugin(), 'metadata' );
+    return $this->check_support( $this->core_metadata_name( $metadata_key ), $this->get_metadata_to_plugin(), 'metadata' );
 	}
+
+  // The roles and a few settings of the users are saved under the prefix of the tables, for each site
+  // of a network. Our list only has "wp_capabilities", and without "abc_capabilities" nobody has a role.
+  function core_metadata_name( $key ) {
+    global $wpdb;
+    $name = preg_replace( '/^' . preg_quote( $wpdb->base_prefix, '/' ) . '(\d+_)?/', 'wp_', $key );
+    $list = $this->get_metadata_to_plugin();
+    return isset( $list[$name] ) && $list[$name] === 'WP' ? $name : $key;
+  }
 }

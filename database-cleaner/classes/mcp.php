@@ -962,6 +962,9 @@ class Meow_DBCLNR_MCP {
 		foreach ( $option_names as $option_name ) {
 			$option_name = sanitize_text_field( $option_name );
 			$error = $this->guard_deletable( 'option', $option_name, $this->info_for( 'option', $option_name ) );
+			if ( $error === null && !$this->admin->valid_deletable_option_name( $option_name ) ) {
+				$error = 'This option is protected, or its name is not written exactly as in the database (upper and lower case matter).';
+			}
 			if ( $error !== null ) {
 				$results[] = array( 'option_name' => $option_name, 'success' => false, 'error' => $error );
 				continue;

@@ -441,7 +441,10 @@ class Meow_DBCLNR_Admin extends MeowKit_DBCLNR_Admin {
 	}
 
 	function valid_item_operation( $item, $is_auto_clean = false ) {
-		$clean_style = $this->core->get_option( $item . '_clean_style' );
+		// An item without a clean style isn't one of ours. MySQL ignores case, so 'list_post_types_PAGE'
+		// would delete the pages, which are set to 'never'.
+		$options = $this->core->get_all_options();
+		$clean_style = $options[ $item . '_clean_style' ] ?? 'never';
 		if ( $clean_style === 'never' ) {
 			return false;
 		}
@@ -458,7 +461,19 @@ class Meow_DBCLNR_Admin extends MeowKit_DBCLNR_Admin {
 
 	function valid_table_name( $table_name ) {
 		$tables = array_column( $this->get_db_tables(), 'table' );
-		return in_array( $table_name, $tables, true );
+		return in_array( $table_name, $tables, true ) && $this->can_access_table( $table_name );
+	}
+
+	// On a network, a site admin only gets the tables of their own site.
+	function can_access_table( $table_name ) {
+		global $wpdb;
+		if ( $this->core->can_access_network() ) {
+			return true;
+		}
+		$base = preg_quote( $wpdb->base_prefix, '/' );
+		$other_site = preg_match( '/^' . $base . '(\d+)_/i', $table_name, $match ) && (int)$match[1] !== get_current_blog_id();
+		$shared = in_array( strtolower( $table_name ), array_map( 'strtolower', $wpdb->tables( 'global' ) ), true );
+		return !$other_site && !$shared && stripos( $table_name, $wpdb->prefix ) === 0;
 	}
 
 	// An exact, existing table name made of identifier characters only (no backticks or commas).
@@ -483,13 +498,7 @@ class Meow_DBCLNR_Admin extends MeowKit_DBCLNR_Admin {
 		if ( preg_match( '/^' . $base . '(\d+_)?(' . $names . ')$/i', $table_name ) ) {
 			return true;
 		}
-		if ( is_multisite() && !is_super_admin() ) {
-			$other_site = preg_match( '/^' . $base . '(\d+)_/i', $table_name, $match ) && (int)$match[1] !== get_current_blog_id();
-			if ( $other_site || stripos( $table_name, $wpdb->prefix ) !== 0 ) {
-				return true;
-			}
-		}
-		return false;
+		return !$this->can_access_table( $table_name );
 	}
 
 	function valid_deletable_table_name( $table_name ) {
@@ -504,6 +513,13 @@ class Meow_DBCLNR_Admin extends MeowKit_DBCLNR_Admin {
 	}
 
 	function valid_deletable_option_name( $option_name ) {
+		// MySQL ignores case, accents and spaces at the end: deleting 'SITEURL' deletes 'siteurl',
+		// which the check below wouldn't recognize. So only the exact name is accepted.
+		global $wpdb;
+		$found = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM $wpdb->options WHERE option_name = %s", $option_name ) );
+		if ( array_diff( $found, [ $option_name ] ) ) {
+			return false;
+		}
 		$data = apply_filters( 'dbclnr_check_option_info', $option_name, null );
 		return strtolower($data['usedBy']) !== 'wordpress';
 	}

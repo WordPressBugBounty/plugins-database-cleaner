@@ -12,3 +12,5 @@ wp_navigation
 wp_template
 wp_template_part
 wp_global_styles
+wp_font_family
+wp_font_face

@@ -17,7 +17,7 @@ class Meow_DBCLNR_Support_Actions_Scheduler {
   }
 
   function check_support_for_option( $status, $option, $active_plugins ) {
-    $options = ['schema-ActionScheduler_StoreSchema', 'schema-ActionScheduler_LoggerSchema'];
+    $options = ['schema-ActionScheduler_StoreSchema', 'schema-ActionScheduler_LoggerSchema', 'as_has_wp_comment_logs'];
     if ( substr( $option, 0, 17 ) !== "action_scheduler_" && !in_array( $option, $options ) ) {
       return $status;
     }
