@@ -3,18 +3,19 @@
 /**
  * MCP tools for Database Cleaner, served through AI Engine.
  *
- * Unlike Media Cleaner, Database Cleaner has no trash and no undo: every deletion
- * is immediate and permanent. So every destructive tool here requires an explicit
- * PERMANENT confirmation, states what it will do before it is asked to do it, and
- * refuses anything WordPress itself relies on.
+ * Every destructive tool here states what it will do before it is asked to do it, refuses
+ * anything WordPress itself relies on, and requires a confirmation: PERMANENT when nothing
+ * can bring it back, DELETE when the cleanup is kept and can be undone (see Cleaner::keeps).
  */
 class Meow_DBCLNR_MCP {
 
 	const MAX_ITEMS = 100;
-	const SAFETY_NOTE = 'Database Cleaner deletes permanently. There is no trash and no undo: once an entry, option, cron, table or metadata row is deleted, only a database backup can bring it back. Always ask the user for a backup before deleting anything.';
 
 	private $core;
 	private $admin;
+	private $owners = null;
+	private $infos = array();
+	private $has_read = false;
 
 	public function __construct( $core, $admin ) {
 		$this->core = $core;
@@ -35,10 +36,16 @@ class Meow_DBCLNR_MCP {
 
 	public function register_tools( $tools ) {
 		$category = 'Database Cleaner';
-		$confirm = array(
+		$keeps = $this->cleaner()->keeps();
+		$permanent = array(
 			'type' => 'string',
 			'description' => 'Must be exactly PERMANENT. Only set it after the user explicitly asked for the deletion, knowing it cannot be undone.',
 		);
+		$confirm = !$keeps ? $permanent : array(
+			'type' => 'string',
+			'description' => 'DELETE, after the user explicitly asked for the deletion: what is deleted is kept and dbclnr_undo_cleanup brings it back. If the tool answers that it cannot be kept, tell the user why, and only send PERMANENT if they accept that it cannot be undone.',
+		);
+		$deletes = $keeps ? 'Delete' : 'PERMANENTLY delete';
 
 		$tools[] = array(
 			'name' => 'dbclnr_get_capabilities',
@@ -96,7 +103,7 @@ class Meow_DBCLNR_MCP {
 
 		$tools[] = array(
 			'name' => 'dbclnr_delete_entries',
-			'description' => 'PERMANENTLY delete one batch of entries for an item. The batch size comes from the settings, so a large item needs several calls: repeat while finished is false. Nothing is recoverable. Ask the user to confirm, with the count and a preview from dbclnr_preview_entries, before the first call. Items whose clean style is "never" are refused.',
+			'description' => $deletes . ' the entries of an item, a part at each call: repeat while finished is false. Ask the user to confirm, with the count and a preview from dbclnr_preview_entries, before the first call. Items whose clean style is "never" are refused.',
 			'category' => $category,
 			'accessLevel' => 'admin',
 			'inputSchema' => array(
@@ -123,7 +130,7 @@ class Meow_DBCLNR_MCP {
 				'properties' => array(
 					'status' => array(
 						'type' => 'string',
-						'enum' => array( 'all', 'ok', 'warn', 'n/a' ),
+						'enum' => array( 'all', 'ok', 'warn', 'careful', 'n/a' ),
 						'description' => 'Only return the tables with this status. Defaults to all.',
 					),
 					'search' => array( 'type' => 'string', 'description' => 'Filter by table name.' ),
@@ -150,7 +157,7 @@ class Meow_DBCLNR_MCP {
 
 		$tools[] = array(
 			'name' => 'dbclnr_delete_tables',
-			'description' => 'PERMANENTLY drop tables. This destroys all their data at once and is by far the most dangerous tool here. WordPress core tables are always refused. Tables owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion" in the settings. Never propose this on your own initiative: a table with an unknown owner is unknown, not unused.',
+			'description' => ( $keeps ? 'Drop' : 'PERMANENTLY drop' ) . ' tables, with all their data. This is by far the most dangerous tool here. WordPress core tables are always refused. Tables owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion" in the settings. Never propose this on your own initiative: a table with an unknown owner is unknown, not unused.',
 			'category' => $category,
 			'accessLevel' => 'admin',
 			'inputSchema' => array(
@@ -191,7 +198,7 @@ class Meow_DBCLNR_MCP {
 				'properties' => array(
 					'status' => array(
 						'type' => 'string',
-						'enum' => array( 'all', 'ok', 'warn', 'n/a' ),
+						'enum' => array( 'all', 'ok', 'warn', 'careful', 'n/a' ),
 						'description' => 'Only return the options with this status. warn = the owner is not installed anymore. Defaults to all.',
 					),
 					'autoload' => array(
@@ -237,7 +244,7 @@ class Meow_DBCLNR_MCP {
 
 		$tools[] = array(
 			'name' => 'dbclnr_delete_options',
-			'description' => 'PERMANENTLY delete options. Options used by WordPress are always refused, and options owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion". Read the value with dbclnr_get_option_value first, and consider dbclnr_switch_autoloaded_option instead when the goal is only to make the site faster.',
+			'description' => $deletes . ' options. Options used by WordPress are always refused, and options owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion". Read the value with dbclnr_get_option_value first, and consider dbclnr_switch_autoloaded_option instead when the goal is only to make the site faster.',
 			'category' => $category,
 			'accessLevel' => 'admin',
 			'inputSchema' => array(
@@ -264,7 +271,7 @@ class Meow_DBCLNR_MCP {
 				'properties' => array(
 					'status' => array(
 						'type' => 'string',
-						'enum' => array( 'all', 'ok', 'warn', 'n/a' ),
+						'enum' => array( 'all', 'ok', 'warn', 'careful', 'n/a' ),
 						'description' => 'Only return the crons with this status. Defaults to all.',
 					),
 					'search' => array( 'type' => 'string', 'description' => 'Filter by cron name.' ),
@@ -274,7 +281,7 @@ class Meow_DBCLNR_MCP {
 
 		$tools[] = array(
 			'name' => 'dbclnr_delete_crons',
-			'description' => 'PERMANENTLY unschedule cron jobs. WordPress own jobs are always refused, and jobs owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion". Note that a plugin will simply reschedule its job on the next page load, so deleting a job of an active plugin achieves nothing.',
+			'description' => ( $keeps ? 'Unschedule' : 'PERMANENTLY unschedule' ) . ' cron jobs. WordPress own jobs are always refused, and jobs owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion". Note that a plugin will simply reschedule its job on the next page load, so deleting a job of an active plugin achieves nothing.',
 			'category' => $category,
 			'accessLevel' => 'admin',
 			'inputSchema' => array(
@@ -321,7 +328,7 @@ class Meow_DBCLNR_MCP {
 
 		$tools[] = array(
 			'name' => 'dbclnr_delete_metadata',
-			'description' => 'PERMANENTLY delete metadata rows by id. Meta keys used by WordPress are always refused, and keys owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion". A meta key you do not recognise usually belongs to a theme or to custom code: that is a reason to leave it alone, not to delete it.',
+			'description' => $deletes . ' metadata rows by id. Meta keys used by WordPress are always refused, and keys owned by an installed plugin are refused unless the user turned on "Protected Items > Enable Deletion". A meta key you do not recognise usually belongs to a theme or to custom code: that is a reason to leave it alone, not to delete it.',
 			'category' => $category,
 			'accessLevel' => 'admin',
 			'inputSchema' => array(
@@ -370,13 +377,36 @@ class Meow_DBCLNR_MCP {
 				'type' => 'object',
 				'properties' => array(
 					'item' => array( 'type' => 'string', 'description' => 'The custom query item key, as returned by dbclnr_list_custom_queries.' ),
-					'confirm' => $confirm,
+					'confirm' => $permanent,
 				),
 				'required' => array( 'item', 'confirm' ),
 			),
 		);
 
 		#endregion
+
+		if ( $keeps ) {
+			$tools[] = array(
+				'name' => 'dbclnr_list_cleanups',
+				'description' => 'List the cleanups which can still be undone, the most recent first, whoever made them: this tool, the dashboard or the Sweeper. Each one has its size, what it took and the date until which it is kept.',
+				'category' => $category,
+				'accessLevel' => 'read',
+				'inputSchema' => array( 'type' => 'object' ),
+			);
+			$tools[] = array(
+				'name' => 'dbclnr_undo_cleanup',
+				'description' => 'Bring back everything a cleanup deleted. Use it when the user asks, or right away when something broke after a cleanup. Repeat with the same cleanup_id while finished is false. What exists again in the meantime is never overwritten: it is reported in "missed".',
+				'category' => $category,
+				'accessLevel' => 'admin',
+				'inputSchema' => array(
+					'type' => 'object',
+					'properties' => array(
+						'cleanup_id' => array( 'type' => 'string', 'description' => 'As returned by the deletion, or by dbclnr_list_cleanups.' ),
+					),
+					'required' => array( 'cleanup_id' ),
+				),
+			);
+		}
 
 		return $tools;
 	}
@@ -412,6 +442,8 @@ class Meow_DBCLNR_MCP {
 				case 'dbclnr_list_custom_queries': return $this->tool_list_custom_queries();
 				case 'dbclnr_run_custom_query_count': return $this->tool_run_custom_query( $args, false );
 				case 'dbclnr_run_custom_query_delete': return $this->tool_run_custom_query( $args, true );
+				case 'dbclnr_list_cleanups': return $this->tool_list_cleanups();
+				case 'dbclnr_undo_cleanup': return $this->tool_undo_cleanup( $args );
 			}
 			return $result;
 		}
@@ -424,13 +456,94 @@ class Meow_DBCLNR_MCP {
 
 	#region Guards
 
-	private function assert_confirmed( $args ) {
-		$confirm = isset( $args['confirm'] ) ? (string) $args['confirm'] : '';
-		if ( $confirm !== 'PERMANENT' ) {
-			throw new RuntimeException(
-				'Deletion refused: confirm must be exactly PERMANENT, and only after the user explicitly asked for it, knowing that Database Cleaner has no trash and that nothing can be restored without a backup.'
-			);
+	private function cleaner() {
+		return Meow_DBCLNR_Cleaner::make( $this->core );
+	}
+
+	private function safety_note() {
+		if ( $this->cleaner()->keeps() ) {
+			return sprintf( 'What these tools delete is kept for %d days, and dbclnr_undo_cleanup brings it back. The exceptions are custom queries, and what a tool says it cannot keep. The site can still break in the meantime: always ask the user before deleting anything.', $this->cleaner()->days() );
 		}
+		return 'Database Cleaner deletes permanently. There is no trash and no undo: once an entry, option, cron, table or metadata row is deleted, only a database backup can bring it back. Always ask the user for a backup before deleting anything.';
+	}
+
+	// $always: when nothing can bring it back, whatever the edition.
+	private function assert_confirmed( $args, $always = false ) {
+		$confirm = isset( $args['confirm'] ) ? (string) $args['confirm'] : '';
+		if ( $confirm === 'PERMANENT' || ( $confirm === 'DELETE' && !$always && $this->cleaner()->keeps() ) ) {
+			return;
+		}
+		if ( !$always && $this->cleaner()->keeps() ) {
+			throw new RuntimeException( 'Deletion refused: confirm must be exactly DELETE, and only after the user explicitly asked for it.' );
+		}
+		throw new RuntimeException(
+			'Deletion refused: confirm must be exactly PERMANENT, and only after the user explicitly asked for it, knowing that nothing can be restored without a backup.'
+		);
+	}
+
+	// The same cleaning as the dashboard, so it can be undone. Null when it has to be deleted for good.
+	private function clean_kept( $args, $label, $part ) {
+		$cleaner = $this->cleaner();
+		if ( !$cleaner->keeps() ) {
+			return null;
+		}
+		$problem = $cleaner->problem( array( $part ) );
+		if ( $problem ) {
+			if ( $args['confirm'] !== 'PERMANENT' ) {
+				throw new RuntimeException( 'Nothing was deleted, because it cannot be kept: ' . $problem . ' Tell the user. If they accept that it cannot be undone, call again with confirm set to PERMANENT.' );
+			}
+			return null;
+		}
+		// A long one goes on with the next call.
+		$batch = null;
+		foreach ( $cleaner->all() as $one ) {
+			if ( $one['source'] === 'mcp' && $one['state'] === 'cleaning' && $one['parts'] === array( $part ) ) {
+				$batch = $one;
+				break;
+			}
+		}
+		$batch = $batch ? $batch : $cleaner->start( $label, array( $part ), 'mcp' );
+		return $cleaner->step( $batch['id'], 10 );
+	}
+
+	private function how_to_undo( $batch ) {
+		if ( $batch['state'] === 'nothing' ) {
+			return array( 'reversible' => false );
+		}
+		return array(
+			'reversible' => true,
+			'cleanup_id' => $batch['id'],
+			'how_to_undo' => sprintf( 'Call dbclnr_undo_cleanup with this cleanup_id, or use Undo in the dashboard, until %s.', gmdate( 'Y-m-d', $batch['expires'] ) ),
+		);
+	}
+
+	private function label_for( $names, $kind ) {
+		return count( $names ) === 1 ? (string) reset( $names ) : count( $names ) . ' ' . $kind;
+	}
+
+	private function why_not( $cleanup, $table ) {
+		foreach ( $cleanup['skipped'] as list( , $name, $why ) ) {
+			if ( $name === $table ) {
+				return $why;
+			}
+		}
+		return $cleanup['state'] === 'cleaning'
+			? 'Not finished yet. Call dbclnr_delete_tables again with exactly the same tables: it goes on with the same cleanup.'
+			: 'The table could not be dropped, the detail is in the PHP error logs.';
+	}
+
+	private function read_cleanup( $batch ) {
+		return array(
+			'cleanup_id' => $batch['id'],
+			'label' => $batch['label'],
+			'made_by' => $batch['source'],
+			'state' => $batch['state'],
+			'cleaned_at' => gmdate( 'Y-m-d H:i:s', $batch['created'] ) . ' UTC',
+			'kept_until' => gmdate( 'Y-m-d', $batch['expires'] ),
+			'counts' => $batch['counts'],
+			'bytes' => $batch['bytes'],
+			'names' => array_column( array_slice( $batch['names'], 0, 40 ), 1 ),
+		);
 	}
 
 	private function read_list( $args, $key ) {
@@ -449,12 +562,45 @@ class Meow_DBCLNR_MCP {
 		return (bool) $this->core->get_option( 'enable_protected_deletion' );
 	}
 
+	// The same answer as on the screens. The code of the plugins is read on the first doubt.
 	private function info_for( $kind, $name ) {
-		$info = apply_filters( "dbclnr_check_{$kind}_info", $name, null );
+		$info = $this->find_info( $kind, $name );
+		if ( !empty( $info['pending'] ) && !$this->has_read ) {
+			$this->has_read = true;
+			$dashboard = new Meow_DBCLNR_Dashboard( $this->core, $this->admin );
+			$until = microtime( true ) + 10;
+			do { $progress = $dashboard->read_code(); } while ( !$progress['finished'] && microtime( true ) < $until );
+			$this->infos = array();
+			$info = $this->find_info( $kind, $name );
+		}
+		$status = array( 'keep' => 'ok', 'leftover' => 'warn', 'careful' => 'careful' );
+		$note = null;
+		if ( !empty( $info['pending'] ) ) {
+			$note = 'Not sure yet: the code of the installed plugins is still being read, and one of them may use this. Ask again.';
+		}
+		else if ( !empty( $info['also'] ) ) {
+			$note = sprintf( '%s is installed and has this name in its code, so it may use it.', $info['also'] );
+		}
+		else if ( $info['verdict'] === 'careful' ) {
+			$note = $info['presence'] === 'off' ? 'This plugin or theme is installed but turned off: its data is needed if it is turned on again.' : 'Shared between several plugins or sites: it is not possible to tell which one uses it.';
+		}
 		return array(
-			'status' => isset( $info['status'] ) ? $info['status'] : 'n/a',
+			'status' => isset( $status[ $info['verdict'] ] ) ? $status[ $info['verdict'] ] : 'n/a',
 			'used_by' => isset( $info['usedBy'] ) && $info['usedBy'] !== '' ? $info['usedBy'] : null,
+			'also' => isset( $info['also'] ) ? $info['also'] : null,
+			'pending' => !empty( $info['pending'] ),
+			'note' => $note,
 		);
+	}
+
+	private function find_info( $kind, $name ) {
+		if ( !isset( $this->infos[$kind][$name] ) ) {
+			$owners = $this->owners = $this->infos ? $this->owners : new Meow_DBCLNR_Owners( $this->core, $this->core->support );
+			// Tables are told apart from those of another site by looking at all of them.
+			$names = $kind === 'table' ? array_unique( array_merge( array_column( $this->admin->get_db_tables(), 'table' ), array( $name ) ) ) : array( $name );
+			$this->infos[$kind] = array_combine( $names, $owners->infos( $kind, array_values( $names ) ) ) + ( isset( $this->infos[$kind] ) ? $this->infos[$kind] : array() );
+		}
+		return $this->infos[$kind][$name];
 	}
 
 	private function is_wordpress_owned( $info ) {
@@ -472,6 +618,12 @@ class Meow_DBCLNR_MCP {
 				'Protected: still used by %s, which is installed and active. The user can allow this in Settings > Protected Items > Enable Deletion, but they should be sure first.',
 				$info['used_by']
 			);
+		}
+		if ( $info['pending'] && !$this->protected_deletion_allowed() ) {
+			return $info['note'];
+		}
+		if ( $info['also'] && !$this->protected_deletion_allowed() ) {
+			return sprintf( 'Protected: %s is installed and has this name in its code. The user can allow this in Settings > Protected Items > Enable Deletion, but they should be sure first.', $info['also'] );
 		}
 		return null;
 	}
@@ -492,6 +644,7 @@ class Meow_DBCLNR_MCP {
 		$is_pro = class_exists( 'MeowPro_DBCLNR_Core' );
 		$age_threshold = $this->core->get_option( 'aga_threshold' );
 		$expert = $this->core->get_option( 'mode' ) === 'expert';
+		$keeps = $this->cleaner()->keeps();
 
 		$items = array();
 		foreach ( $this->item_catalogue() as $item ) {
@@ -505,10 +658,12 @@ class Meow_DBCLNR_MCP {
 		}
 
 		$limitations = array(
-			'Everything Database Cleaner deletes is deleted permanently and immediately. There is no trash, and no tool here can undo anything.',
+			$keeps
+				? 'What is deleted here can be undone, except by custom queries. dbclnr_list_cleanups shows what can still come back, and until when.'
+				: 'Everything Database Cleaner deletes is deleted permanently and immediately. There is no trash, and no tool here can undo anything.',
 			'The age threshold is currently "' . $age_threshold . '": entries more recent than that are never counted nor deleted, so a count of 0 does not mean there is nothing there.',
 			'Database Cleaner only knows the plugins it has a support list for. A table, option, cron or meta key it never heard of is reported as "n/a": that means unknown, not unused. Themes and custom code are almost never in that list.',
-			'A "warn" status means the owner is not installed anymore. That is a good hint, but a deactivated plugin the user intends to reactivate looks exactly the same.',
+			'"warn" means the owner is not installed anymore, and no installed plugin has this name in its code. "careful" means it is installed but turned off, or shared: only touch it if the user knows why.',
 		);
 		if ( !$this->protected_deletion_allowed() ) {
 			$limitations[] = 'Protected items (owned by WordPress or by an installed plugin) cannot be deleted right now, which is the safe default. Report the refusal to the user rather than trying to work around it.';
@@ -547,15 +702,17 @@ class Meow_DBCLNR_MCP {
 				'WordPress core tables can never be dropped, whatever the settings say.',
 				'Tables, options, crons and meta keys used by WordPress are never deleted.',
 				'Items whose clean style is "never" are never deleted.',
-				'Every destructive tool requires confirm to be exactly PERMANENT.',
+				$keeps ? 'Every destructive tool requires confirm to be exactly DELETE, or PERMANENT for what cannot be undone.' : 'Every destructive tool requires confirm to be exactly PERMANENT.',
 			),
 			'how_to_be_safe' => array(
-				'Ask the user for a database backup before any deletion. This is not a formality here: nothing is recoverable without one.',
+				$keeps
+					? 'After a deletion, tell the user what was deleted and that it can be undone. If something broke, undo first, look for the reason later.'
+					: 'Ask the user for a database backup before any deletion. This is not a formality here: nothing is recoverable without one.',
 				'Preview before deleting: dbclnr_preview_entries, dbclnr_preview_table, dbclnr_get_option_value.',
 				'Start with what is unambiguous (revisions, expired transients, orphaned metadata) and leave anything with an unknown owner alone.',
 				'For a large autoloaded option, prefer dbclnr_switch_autoloaded_option over deleting it.',
 			),
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -587,7 +744,8 @@ class Meow_DBCLNR_MCP {
 		$sweeper_tasks = $this->core->get_option( 'sweeper_tasks' );
 
 		$biggest = array();
-		foreach ( array_slice( $sizes, 0, 10 ) as $row ) {
+		$mine = array_filter( $sizes, function ( $row ) { return $this->admin->can_access_table( $row['table'] ); } );
+		foreach ( array_slice( $mine, 0, 10 ) as $row ) {
 			$biggest[] = array(
 				'table' => $row['table'],
 				'size_mb' => (float) $row['size'],
@@ -609,7 +767,7 @@ class Meow_DBCLNR_MCP {
 				'last_execution' => isset( $sweeper_tasks['last_execution'] ) ? $sweeper_tasks['last_execution'] : null,
 			),
 			'note' => 'The size is what the tables occupy on disk. Deleting rows does not shrink it immediately: the space is only reclaimed by dbclnr_optimize_tables.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -651,7 +809,7 @@ class Meow_DBCLNR_MCP {
 			'counts' => $counts,
 			'unknown_items' => $unknown,
 			'note' => 'These counts only include entries older than the age threshold. Items whose clean style is "never" are listed but cannot be deleted.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -685,7 +843,7 @@ class Meow_DBCLNR_MCP {
 			'returned' => is_array( $rows ) ? count( $rows ) : 0,
 			'rows' => $this->truncate_rows( $rows ),
 			'note' => 'This is a sample, not the full list. Show the user what these rows actually are before proposing to delete them.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -707,6 +865,19 @@ class Meow_DBCLNR_MCP {
 			);
 		}
 		$name = Meow_DBCLNR_Items::getName( $item ) ?? $item;
+		$cleanup = $this->clean_kept( $args, $name, array( 'kind' => 'entries', 'item' => $item ) );
+		if ( $cleanup ) {
+			return array(
+				'success' => true,
+				'item' => $item,
+				'name' => $name,
+				'deleted' => array_sum( $cleanup['counts'] ),
+				'finished' => $cleanup['state'] !== 'cleaning',
+				'next_action' => $cleanup['state'] !== 'cleaning'
+					? 'This item is clean. The disk space is only reclaimed by dbclnr_optimize_tables.'
+					: 'More remain. Call dbclnr_delete_entries again with the same item: it goes on with the same cleanup, and "deleted" is its total.',
+			) + $this->how_to_undo( $cleanup );
+		}
 		$deleted = $this->core->delete_entries( $item );
 		$batch = (int) $this->core->get_option( 'bulk_batch_size' );
 		$finished = $deleted < $batch;
@@ -738,6 +909,9 @@ class Meow_DBCLNR_MCP {
 
 		$rows = array();
 		foreach ( $this->core->get_tables_size() as $row ) {
+			if ( !$this->admin->can_access_table( $row['table'] ) ) {
+				continue;
+			}
 			$info = $this->info_for( 'table', $row['table'] );
 			if ( $status !== 'all' && $info['status'] !== $status ) {
 				continue;
@@ -751,6 +925,7 @@ class Meow_DBCLNR_MCP {
 				'percent_of_database' => (float) $row['percent'],
 				'status' => $info['status'],
 				'used_by' => $info['used_by'],
+				'note' => $info['note'],
 				'is_wordpress_core' => $this->is_core_table( $row['table'] ),
 				'blocked_because' => $this->is_core_table( $row['table'] )
 					? 'WordPress core table, never deletable.'
@@ -765,7 +940,7 @@ class Meow_DBCLNR_MCP {
 			'returned' => count( array_slice( $rows, $skip, $limit ) ),
 			'tables' => array_values( array_slice( $rows, $skip, $limit ) ),
 			'advice' => 'Only "warn" tables are likely leftovers. An "n/a" table is one Database Cleaner has no information about: look inside it with dbclnr_preview_table and ask the user, never assume it is junk.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -783,7 +958,7 @@ class Meow_DBCLNR_MCP {
 			'used_by' => $info['used_by'],
 			'total_rows' => (int) $this->core->get_table_data_count( $table ),
 			'rows' => $this->truncate_rows( $this->core->get_table_data( $table, $offset ) ),
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -792,6 +967,7 @@ class Meow_DBCLNR_MCP {
 		$tables = $this->read_list( $args, 'tables' );
 
 		$results = array();
+		$deletable = array();
 		$done = 0;
 		foreach ( $tables as $table ) {
 			$table = sanitize_text_field( $table );
@@ -812,6 +988,16 @@ class Meow_DBCLNR_MCP {
 				$results[] = array( 'table' => $table, 'success' => false, 'error' => $error );
 				continue;
 			}
+			$deletable[] = $table;
+		}
+		$cleanup = $deletable ? $this->clean_kept( $args, $this->label_for( $deletable, 'tables' ), array( 'kind' => 'table', 'names' => $deletable ) ) : null;
+		foreach ( $deletable as $table ) {
+			if ( $cleanup ) {
+				$gone = !$this->admin->is_existing_table( $table );
+				$done += $gone ? 1 : 0;
+				$results[] = array( 'table' => $table, 'success' => $gone, 'error' => $gone ? null : $this->why_not( $cleanup, $table ) );
+				continue;
+			}
 			$result = $this->admin->delete_table( $table );
 			$ok = $result !== false;
 			if ( $ok ) {
@@ -826,9 +1012,10 @@ class Meow_DBCLNR_MCP {
 			'dropped' => $done,
 			'failed' => count( $tables ) - $done,
 			'results' => $results,
+		) + ( $cleanup ? array( 'finished' => $cleanup['state'] !== 'cleaning' ) + $this->how_to_undo( $cleanup ) : array(
 			'reversible' => false,
 			'warning' => 'The dropped tables and all their data are gone. Only a backup can bring them back.',
-		);
+		) );
 	}
 
 	private function tool_optimize_tables( $args ) {
@@ -890,6 +1077,7 @@ class Meow_DBCLNR_MCP {
 				'autoloaded' => $is_autoloaded,
 				'status' => $info['status'],
 				'used_by' => $info['used_by'],
+				'note' => $info['note'],
 				'blocked_because' => $this->guard_deletable( 'option', $row['option_name'], $info ),
 			);
 		}
@@ -901,7 +1089,7 @@ class Meow_DBCLNR_MCP {
 			'returned' => count( array_slice( $rows, $skip, $limit ) ),
 			'options' => array_values( array_slice( $rows, $skip, $limit ) ),
 			'advice' => 'The options are sorted biggest first. A big autoloaded option costs time on every single page load: switching its autoload off with dbclnr_switch_autoloaded_option fixes that without deleting anything.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -973,8 +1161,10 @@ class Meow_DBCLNR_MCP {
 		}
 
 		$deleted = 0;
+		$cleanup = null;
 		if ( !empty( $deletable ) ) {
-			$deleted = (int) $this->admin->delete_options( $deletable );
+			$cleanup = $this->clean_kept( $args, $this->label_for( $deletable, 'options' ), array( 'kind' => 'option', 'names' => $deletable ) );
+			$deleted = $cleanup ? (int) array_sum( $cleanup['counts'] ) : (int) $this->admin->delete_options( $deletable );
 			foreach ( $deletable as $option_name ) {
 				$this->core->log( "✅ Deleted option '{$option_name}' (MCP)" );
 				$results[] = array( 'option_name' => $option_name, 'success' => true, 'error' => null );
@@ -986,9 +1176,10 @@ class Meow_DBCLNR_MCP {
 			'deleted' => $deleted,
 			'refused' => count( $option_names ) - count( $deletable ),
 			'results' => $results,
+		) + ( $cleanup ? $this->how_to_undo( $cleanup ) : array(
 			'reversible' => false,
 			'warning' => 'These options are gone. Only a backup can bring them back.',
-		);
+		) );
 	}
 
 	#endregion
@@ -1015,6 +1206,7 @@ class Meow_DBCLNR_MCP {
 				'next_run' => gmdate( 'Y-m-d H:i:s', (int) $job['unixtime'] ) . ' UTC',
 				'status' => $info['status'],
 				'used_by' => $info['used_by'],
+				'note' => $info['note'],
 				'blocked_because' => $this->guard_deletable( 'cron', $job['cron_name'], $info ),
 			);
 		}
@@ -1024,7 +1216,7 @@ class Meow_DBCLNR_MCP {
 			'total' => count( $rows ),
 			'crons' => $rows,
 			'advice' => 'Pass the name AND the args back verbatim to dbclnr_delete_crons: the same hook can be scheduled several times with different arguments, and only the matching one is removed.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -1046,6 +1238,13 @@ class Meow_DBCLNR_MCP {
 				$results[] = array( 'name' => $name, 'success' => false, 'error' => $error );
 				continue;
 			}
+			$cleanup = $this->clean_kept( $args, $name, array( 'kind' => 'cron', 'names' => array( $name ) ) );
+			if ( $cleanup ) {
+				$ok = $cleanup['state'] === 'kept';
+				$done += $ok ? 1 : 0;
+				$results[] = array( 'name' => $name, 'success' => $ok, 'error' => $ok ? null : 'No scheduled job has this name.' ) + $this->how_to_undo( $cleanup );
+				continue;
+			}
 			$result = $this->core->remove_cron_entry( $name, $cron_args );
 			$ok = $result !== false;
 			if ( $ok ) {
@@ -1060,7 +1259,7 @@ class Meow_DBCLNR_MCP {
 			'deleted' => $done,
 			'failed' => count( $crons ) - $done,
 			'results' => $results,
-			'reversible' => false,
+			'reversible' => $this->cleaner()->keeps() && !in_array( false, array_column( $results, 'reversible' ), true ),
 			'note' => 'An active plugin reschedules its own jobs on the next page load, so a job coming back is normal and not an error.',
 		);
 	}
@@ -1096,6 +1295,7 @@ class Meow_DBCLNR_MCP {
 				'preview' => isset( $row['meta_value_preview'] ) ? $row['meta_value_preview'] : null,
 				'status' => $info['status'],
 				'used_by' => $info['used_by'],
+				'note' => $info['note'],
 				'blocked_because' => $this->guard_deletable( 'metadata', $row['meta_key'], $info ),
 			);
 		}
@@ -1107,7 +1307,7 @@ class Meow_DBCLNR_MCP {
 			'returned' => count( $items ),
 			'rows' => $items,
 			'advice' => 'Most meta keys have no known owner. That is expected: themes and custom fields are not in the support list. Unknown means unknown, so ask the user rather than deleting.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -1139,9 +1339,11 @@ class Meow_DBCLNR_MCP {
 			$deletable[] = $id;
 		}
 
+		$cleanup = null;
 		$deleted = 0;
 		if ( !empty( $deletable ) ) {
-			$deleted = (int) $this->admin->delete_metadata( $table, $deletable );
+			$cleanup = $this->clean_kept( $args, count( $deletable ) . ' metadata', array( 'kind' => 'metadata', 'table' => $table, 'ids' => $deletable ) );
+			$deleted = $cleanup ? (int) array_sum( $cleanup['counts'] ) : (int) $this->admin->delete_metadata( $table, $deletable );
 			$this->core->log( "✅ Deleted {$deleted} metadata rows from '{$table}' (MCP)" );
 		}
 
@@ -1149,9 +1351,10 @@ class Meow_DBCLNR_MCP {
 			'success' => $deleted === count( $ids ),
 			'deleted' => $deleted,
 			'refused' => $refused,
+		) + ( $cleanup ? $this->how_to_undo( $cleanup ) : array(
 			'reversible' => false,
 			'warning' => 'These metadata rows are gone. Only a backup can bring them back.',
-		);
+		) );
 	}
 
 	#endregion
@@ -1174,7 +1377,7 @@ class Meow_DBCLNR_MCP {
 			'total' => count( $queries ),
 			'custom_queries' => $queries,
 			'note' => 'These queries were written by the user, not by Database Cleaner. Read the SQL before running anything: only the user knows what it is supposed to do.',
-			'warning' => self::SAFETY_NOTE,
+			'warning' => $this->safety_note(),
 		);
 	}
 
@@ -1184,7 +1387,7 @@ class Meow_DBCLNR_MCP {
 			return array( 'success' => false, 'error' => 'item is required.' );
 		}
 		if ( $delete ) {
-			$this->assert_confirmed( $args );
+			$this->assert_confirmed( $args, true );
 		}
 
 		$found = null;
@@ -1228,6 +1431,48 @@ class Meow_DBCLNR_MCP {
 			'query' => $query,
 			'reversible' => false,
 			'warning' => 'Whatever that query deleted is gone. Only a backup can bring it back.',
+		);
+	}
+
+	#endregion
+
+	#region Undo
+
+	private function tool_list_cleanups() {
+		$cleanups = array_filter( $this->cleaner()->all(), function ( $batch ) { return $batch['state'] !== 'restored'; } );
+		return array(
+			'success' => true,
+			'cleanups' => array_map( array( $this, 'read_cleanup' ), array_values( $cleanups ) ),
+			'note' => 'dbclnr_undo_cleanup brings back a whole cleanup, not a part of it.',
+		);
+	}
+
+	private function tool_undo_cleanup( $args ) {
+		$id = isset( $args['cleanup_id'] ) ? sanitize_text_field( $args['cleanup_id'] ) : '';
+		if ( $id === '' ) {
+			return array( 'success' => false, 'error' => 'cleanup_id is required. Call dbclnr_list_cleanups to find it.' );
+		}
+		$cleaner = $this->cleaner();
+		if ( !method_exists( $cleaner, 'restore' ) ) {
+			return array( 'success' => false, 'error' => 'Nothing is kept on this site, so nothing can be brought back.' );
+		}
+		$batch = $cleaner->restore( $id, 10 );
+		$finished = $batch['state'] !== 'restoring';
+		if ( $finished ) {
+			$this->core->log( "✅ Brought back '{$batch['label']}' (MCP)" );
+		}
+		return array(
+			'success' => true,
+			'cleanup_id' => $batch['id'],
+			'label' => $batch['label'],
+			'finished' => $finished,
+			'state' => $batch['state'],
+			'missed' => array_slice( $batch['missed'], 0, 40 ),
+			'missed_count' => $batch['missed_count'],
+			'sweeper_turned_off' => !empty( $batch['sweeper_off'] ),
+			'next_action' => !$finished
+				? 'More remains. Call dbclnr_undo_cleanup again with the same cleanup_id.'
+				: ( !empty( $batch['sweeper_off'] ) ? 'Everything is done. Tell the user that the Sweeper was turned off, because it would have cleaned this again.' : 'Everything is done.' ),
 		);
 	}
 

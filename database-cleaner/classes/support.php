@@ -83,13 +83,15 @@ class Meow_DBCLNR_Support
 
     if ( $this->active_plugins === null ) {
       $this->active_plugins = wp_get_active_and_valid_plugins();
+      if ( is_multisite() ) {
+        $this->active_plugins = array_merge( $this->active_plugins, wp_get_active_network_plugins() );
+      }
 
       foreach ( $this->active_plugins as &$plugin ) {
-        $exploded = explode( '/wp-content/plugins/', $plugin );
-        $name     = explode( '/', $exploded[1] )[0];
-
+        $name   = explode( '/', plugin_basename( $plugin ) )[0];
         $plugin = preg_replace( '/\-pro$/', '', $name );
       }
+      unset( $plugin );
 
       $themes = wp_get_themes();
       foreach ( $themes as $path => $data ) {
@@ -101,8 +103,9 @@ class Meow_DBCLNR_Support
     return $this->active_plugins;
   }
 
-  function check_support( $item_name, $support_table, $kind = 'table' ) {
-    $active_plugins = $this->get_active_plugins_list();
+  // $active_plugins: which plugins count as here. Owners also asks with the ones which are turned off.
+  function check_support( $item_name, $support_table, $kind = 'table', $active_plugins = null ) {
+    $active_plugins = $active_plugins === null ? $this->get_active_plugins_list() : $active_plugins;
     $status = [ 'status' => 'n/a', 'usedBy' => "" ];
     $hasFound = false;
     if ( key_exists( $item_name, $support_table ) ) {
@@ -126,6 +129,7 @@ class Meow_DBCLNR_Support
                 $status = [
                   'status' => 'ok', 
                   'usedBy' => $plugin['plugin'],
+                  'slug' => $slug === '*' ? '' : $slug,
                   'custom' => isset( $plugin['custom'] ) ? $plugin['custom'] : null
                 ];
                 $hasFound = true;
@@ -142,6 +146,9 @@ class Meow_DBCLNR_Support
         $status = [ 
           'status' => 'warn',
           'usedBy' => $main_plugin['plugin'],
+          'slug' => isset( $main_plugin['slugs'][0] ) ? $main_plugin['slugs'][0] : '',
+          // Found by a script in the code of that plugin, which may only read it.
+          'weak' => !empty( $main_plugin['auto'] ),
           'custom' => isset( $main_plugin['custom'] ) ? $main_plugin['custom'] : null
         ];
       }
@@ -175,11 +182,16 @@ class Meow_DBCLNR_Support
   // recognizes, sorted (built by extractor/index.js). No plugin name, no item name. A 4-byte
   // hash can collide: about 1 unknown item in 60,000 gets the hint by mistake.
   // Prefix rules (like "edd_sl_...") are hashed as "kind^|prefix", and a prefix always ends
-  // with "_" or ".".
+  // with "_", "." or "-".
   function is_known_by_pro( $kind, $item_name ) {
-    static $index = null;
-    if ( apply_filters( DBCLNR_PREFIX . '_meowapps_is_registered', false, DBCLNR_PREFIX )
-      || $this->core->get_option( 'hide_pro_hints' ) ) {
+    static $index = null, $off = null;
+    // Asked once: get_option() costs 5 queries (the options hold the sizes of the tables), and this
+    // runs for every item nobody recognizes, thousands of times on an old site.
+    if ( $off === null ) {
+      $off = apply_filters( DBCLNR_PREFIX . '_meowapps_is_registered', false, DBCLNR_PREFIX )
+        || $this->core->get_option( 'hide_pro_hints' );
+    }
+    if ( $off ) {
       return false;
     }
     if ( $index === null ) {
@@ -187,7 +199,7 @@ class Meow_DBCLNR_Support
       $index = file_exists( $file ) ? (string) file_get_contents( $file ) : '';
     }
     $keys = [ $kind . '|' . $item_name ];
-    if ( preg_match_all( '/[_.]/', $item_name, $matches, PREG_OFFSET_CAPTURE ) ) {
+    if ( preg_match_all( '/[_.\-]/', $item_name, $matches, PREG_OFFSET_CAPTURE ) ) {
       foreach ( array_slice( $matches[0], 0, 8 ) as $match ) {
         $keys[] = $kind . '^|' . substr( $item_name, 0, $match[1] + 1 );
       }

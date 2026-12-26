@@ -323,8 +323,9 @@ class Meow_DBCLNR_Admin extends MeowKit_DBCLNR_Admin {
 	}
 
 	function get_metadata_value( $table, $id ) {
+		global $wpdb;
 		$postmeta_table = $this->core->prefix . 'postmeta';
-		$usermeta_table = $this->core->prefix . 'usermeta';
+		$usermeta_table = $wpdb->usermeta;
 		switch ( $table ) {
 			case $postmeta_table:
 				return $this->get_postmeta_value( $id );
@@ -513,6 +514,10 @@ class Meow_DBCLNR_Admin extends MeowKit_DBCLNR_Admin {
 	}
 
 	function valid_deletable_option_name( $option_name ) {
+		// Without them, what was cleaned can't come back.
+		if ( strpos( $option_name, 'dbclnr_undo_' ) === 0 ) {
+			return false;
+		}
 		// MySQL ignores case, accents and spaces at the end: deleting 'SITEURL' deletes 'siteurl',
 		// which the check below wouldn't recognize. So only the exact name is accepted.
 		global $wpdb;

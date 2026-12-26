@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -49,13 +49,21 @@ I'm open to feedback and would be thrilled to discuss how Database Cleaner can b
 == Screenshots ==
 
 
-1. See at a glance how much clutter WordPress has piled up: revisions, drafts, spam, orphaned data and expired transients.
-2. Preview exactly what will be deleted before you clean anything.
-3. Find heavy and leftover tables, then optimize, repair or remove them.
-4. Spot the big autoloaded options that slow down every page, and switch off autoload or delete them.
-5. Clean up scheduled tasks left behind by plugins you no longer use.
+1. See what each plugin takes in your database, and what the ones you removed left behind.
+2. See at a glance how much clutter WordPress has piled up: revisions, drafts, spam, orphaned data and expired transients.
+3. Preview exactly what will be deleted before you clean anything.
+4. Find heavy and leftover tables, then optimize, repair or remove them.
+5. Find the options left behind, and choose which ones load on every page.
+6. Clean up scheduled tasks left behind by plugins you no longer use.
 
 == Changelog ==
+
+= 1.5.2 (2026/12/26) =
+* Add: Dashboard: New overview with one shape for each plugin or theme, plus a size chart.
+* Update: Tabs: Same look across Core, Tables, Options, Metadata, Post Types, Cron Jobs and Queries.
+* Update: Core: WordPress Core items are now shown as a checklist.
+* Update: Detection: Better recognition of what each plugin or theme uses and leaves behind.
+* Update: Counting: Faster counts on large sites.
 
 = 1.5.1 (2026/12/25) =
 * Fix: Security: Hardened the user role checks and the isolation of other sites on a network.

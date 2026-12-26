@@ -26,9 +26,16 @@ i18n.COMMON = {
   PRO_DATA_NOT_INCLUDED: __('Nothing is hidden or locked here: the Pro database is simply not part of the free version. Everything works without it.', 'database-cleaner'),
   PRO_DATA_NEEDS_LICENSE: __('The Pro database is used when your license is active.', 'database-cleaner'),
   ASSIGN_PLUGIN: __('Assign Plugin', 'database-cleaner'),
+  ASSIGNED_BY_YOU: __('Assigned by you', 'database-cleaner'),
+  NOT_CHECKED: __('Not checked yet', 'database-cleaner'),
+  ALSO_IN: __('%s has it in its code', 'database-cleaner'),
+  TURNED_OFF: __('Turned off', 'database-cleaner'),
+  SHARED: __('Shared between several plugins', 'database-cleaner'),
   RE_ASSIGN_PLUGIN: __('ReAssign Plugin', 'database-cleaner'),
   NATIVE_PLUGIN_WARNING: __('⚠️ This is a natively supported plugin, you should not change its association. Are you sure you want to proceed?', 'database-cleaner'),
   SEARCH: __('Search', 'database-cleaner'),
+  REFRESH: __('Refresh', 'database-cleaner'),
+  LOOK_INSIDE: __('Look inside', 'database-cleaner'),
   ITEMS_PER_PAGE: __('items per page', 'database-cleaner'),
   CLEAN: __('Clean', 'database-cleaner'),
   DEV_TOOLS: __( 'Dev Tools', 'database-cleaner' ),
@@ -87,8 +94,9 @@ i18n.TABLE_COLUMN_TITLE = {
 
 i18n.FILTER_TITLE = {
   ALL: __('All', 'database-cleaner'),
-  NOT_USED: __('Not Used', 'database-cleaner'),
-  USED: __('Used', 'database-cleaner'),
+  USED: __('In use', 'database-cleaner'),
+  TURNED_OFF: __('Turned off or shared', 'database-cleaner'),
+  NOT_USED: __('Left behind', 'database-cleaner'),
   AUTOLOADED: __('Autoloaded', 'database-cleaner'),
   NOT_AUTOLOADED: __('Not Autoloaded', 'database-cleaner'),
   UNKNOWN: __('Unknown', 'database-cleaner'),
@@ -125,14 +133,16 @@ i18n.CONTEXT = {
 }
 
 i18n.MODAL = {
-  DELETE_ALL: __('Delete All', 'database-cleaner'),
+  DELETE_ALL: __('Delete this?', 'database-cleaner'),
+  DELETE: __('Delete', 'database-cleaner'),
   DATA: __('Data', 'database-cleaner'),
   USED_BY: __('Used By', 'database-cleaner'),
   OPTION_DATA: __('Option data', 'database-cleaner'),
   METADATA: __('Metadata', 'database-cleaner'),
   TABLE: __('Table', 'database-cleaner'),
   FINISHED: __('Finished', 'database-cleaner'),
-  ARE_YOU_SURE: __('Are you sure?', 'database-cleaner'),
+  ARE_YOU_SURE_UNDO: __('It is kept for 30 days: you can undo this from the bar at the top.', 'database-cleaner'),
+  ARE_YOU_SURE_FOR_GOOD: __('It can\'t come back, so make a backup of your database first.', 'database-cleaner'),
   WRITE_TO_BROWSER_CONSOLE: __('Write to Browser Console', 'database-cleaner'),
   NO_DATA: __('No data.', 'database-cleaner'),
   NO_ENTRIES: __('No entries.', 'database-cleaner'),
@@ -161,6 +171,8 @@ i18n.BULK_TASK = {
 
 i18n.SETTINGS = {
   INTRODUCTION: __("While using Database Cleaner is easy, I strongly recommend you to read the <a href='https://meowapps.com/database-cleaner/tutorial/' target='_blank'>tutorial</a> carefully. This plugin has more capabilities than other plugins of the same kind, so you might find new and interesting ways to handle your cleanups. I recommend enabling <strong>Auto-Refresh Counts</strong> in the Settings, which will automatically display the main items to clean in WordPress Core, and using <strong>Auto Clean</strong> for regular maintenance. If any issue, or feature request, please let me know on the <a href='https://wordpress.org/support/plugin/database-cleaner/' target='_blank'>WordPress Forums</a>. <b>Last but not least, backup your DB before doing anything!</b> If you don't know how, give a try to <a href='http://meow.click/blogvault' target='_blank'>BlogVault</a>. ", 'database-cleaner'),
+  INTRODUCTION_SHORT: __("Make a backup of your database before your first cleanup. The <a href='https://meowapps.com/database-cleaner/tutorial/' target='_blank'>tutorial</a> shows everything this plugin can do, and we answer on the <a href='https://wordpress.org/support/plugin/database-cleaner/' target='_blank'>forums</a>.", 'database-cleaner'),
+  GOT_IT: __('Got it', 'database-cleaner'),
   AUTO_CLEAN: __('Auto Clean', 'database-cleaner'),
   TODAY: __('TODAY', 'database-cleaner'),
   WORDPRESS_CORE: __('WordPress Core', 'database-cleaner'),
@@ -221,17 +233,18 @@ i18n.SETTINGS = {
   SWEEPER_STUCK_RESET_DESCRIPTION: __('Automatically stop and reset the Sweeper if a task runs longer than this many hours.', 'database-cleaner'),
 
   AUTO_REFRESH_CORE_COUNT: __('WordPress Core', 'database-cleaner'),
-  AUTO_REFRESH_CORE_COUNT_LABEL: __('Auto-Refresh Counts', 'database-cleaner'),
-  AUTO_REFRESH_CORE_COUNT_DESCRIPTION: __('Automatically refresh counts when opening the plugin. Disable if you have a very large database.', 'database-cleaner'),
+  AUTO_REFRESH_CORE_COUNT_LABEL: __('Always Count Everything', 'database-cleaner'),
+  AUTO_REFRESH_CORE_COUNT_DESCRIPTION: __('The counts are always refreshed, but on a very large database the slow ones wait for you. With this, they are counted too, even if it takes minutes.', 'database-cleaner'),
   PROTECTED_ITEMS: __('Protected Items', 'database-cleaner'),
   PROTECTED_ITEMS_ENABLE_DELETION: __('Enable Deletion', 'database-cleaner'),
-  PROTECTED_ITEMS_DESCRIPTION: __('Protected items are those with blue buttons, disabled by default because they are used by WordPress or plugins. Enable this if you are sure you want to delete them.', 'database-cleaner'),
+  PROTECTED_ITEMS_DESCRIPTION: __('What WordPress and your active plugins use is protected, and can\'t be deleted. Enable this if you are sure you want to delete it.', 'database-cleaner'),
   MCP: __('MCP', 'database-cleaner'),
   MCP_DESCRIPTION: __('Registers the Database Cleaner tools in the MCP server of AI Engine, so an AI assistant can inspect the database, report what is worth cleaning, and clean it up. The tools explain what is protected and what is not, and every deletion requires an explicit confirmation.', 'database-cleaner'),
   MCP_UNAVAILABLE: __('This requires AI Engine, with its MCP module enabled.', 'database-cleaner'),
 }
 
 i18n.CUSTOM_QUERIES = {
+  NONE: __('Write your own SQL to count and delete something very specific to your site. What it deletes can\'t be undone.', 'database-cleaner'),
   NAME: __('Name', 'database-cleaner'),
   CLEAN: __('Clean', 'database-cleaner'),
   QUERY_COUNT: __('Query Count', 'database-cleaner'),
@@ -244,6 +257,7 @@ i18n.CUSTOM_QUERIES = {
 }
 
 i18n.TABLES = {
+  OPTIMIZE_AND_REPAIR: __('Optimize and repair', 'database-cleaner'),
   OPTIMIZE: __('Optimize', 'database-cleaner'),
   REPAIR: __('Repair', 'database-cleaner'),
   TABLE: __('Table', 'database-cleaner'),

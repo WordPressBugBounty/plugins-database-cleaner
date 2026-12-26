@@ -1,0 +1,19 @@
+# Name|folders of the plugin, separated by commas|beginnings of its names (without the first "_"), or "=name" for a full one
+Database Cleaner|database-cleaner|dbclnr_
+Media Cleaner|media-cleaner|wpmc_,mclean_,=wpmcleaner
+Media File Renamer|media-file-renamer|mfrh_
+AI Engine|ai-engine|mwai_
+Perfect Images|wp-retina-2x|wr2x_
+Photo Engine|photo-engine,wplr-sync|wplr_,lrsync_
+Meow Gallery|meow-gallery|mgl_
+Meow Lightbox|meow-lightbox|mwl_
+Gallery Custom Links|gallery-custom-links|mgcl_,=gallery_link_aria,=gallery_link_rel,=gallery_link_target,=gallery_link_url
+SEO Engine|seo-engine|mwseo_,seo_engine_,seo_kiss_,kissseo_
+Social Engine|social-engine|sclegn_
+Code Engine|code-engine|mwcode_,cdegn_
+Workflow Engine|workflow-engine,meow-workflow|mwflow_
+Meow Mailer|meow-mailer|mwmail_
+Meow Affiliates|meow-affiliates|mwaff_
+Meow Analytics|meow-analytics|mga_
+Image Copytrack|image-copytrack|mct_
+WordPress||=footnotes,=using_application_passwords

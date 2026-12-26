@@ -36,9 +36,8 @@ class Meow_DBCLNR_Background
   }
 
   public function tasks() {
-    //$this->core->log( "[Cron] Tasks started." );
-    //$this->core->refresh_database_size();
-    //$this->core->log( "[Cron] Tasks finished." );
+    // What was cleaned is only kept for a while.
+    Meow_DBCLNR_Cleaner::make( $this->core )->expire();
   }
 
   public function schedules( $schedules ) {
@@ -59,6 +58,11 @@ class Meow_DBCLNR_Background
 
   public function sweeper() {
     //$this->core->log( "[Cron] Sweeper started." );
+
+    // WordPress may have picked this job just before the Sweeper was turned off.
+    if ( !$this->core->get_option( 'sweeper_enabled' ) ) {
+      return;
+    }
     
     // Check if sweeper has been running too long and reset if stuck
     $sweeper_tasks = $this->core->get_option( 'sweeper_tasks' );

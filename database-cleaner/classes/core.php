@@ -4,6 +4,7 @@ class Meow_DBCLNR_Core
 {
 	public $admin = null;
 	public $is_rest = false;
+	public $support = null;
 	public $is_cli = false;
 	public $site_url = null;
 	public $prefix = null;
@@ -22,11 +23,11 @@ class Meow_DBCLNR_Core
 
 		$this->metadata_tables = [
 			'Post Meta' => $this->prefix . 'postmeta',
-			'User Meta' => $this->prefix . 'usermeta',
+			'User Meta' => $GLOBALS['wpdb']->usermeta,
 		];
 
 		// TODO: Only load this when required
-		new Meow_DBCLNR_Support( $this );
+		$this->support = new Meow_DBCLNR_Support( $this );
 		new Meow_DBCLNR_Background( $this );
 
 		// Advanced core
@@ -46,6 +47,7 @@ class Meow_DBCLNR_Core
 		// Only for REST
 		if ( $this->is_rest ) {
 			new Meow_DBCLNR_Rest( $this, $this->admin );
+			new Meow_DBCLNR_Dashboard( $this, $this->admin );
 		}
 
 		// MCP tools, served through AI Engine on its own REST route. Restricted to REST
@@ -811,6 +813,18 @@ class Meow_DBCLNR_Core
 		$plugin_options = $this->list_options();
 		$options = empty( $options ) ? [] : $options;
 		$hasChanges = false;
+
+		// Comments waiting for approval used to be cleaned automatically, and every site had "auto" saved without
+		// choosing it. They are switched to "manual" once. A sweep which is running starts over: it has its own list of items.
+		if ( empty( $options['unapproved_comments_checked'] ) ) {
+			if ( ( $options['comments_unapproved_comments_clean_style'] ?? '' ) === 'auto' ) {
+				$options['comments_unapproved_comments_clean_style'] = 'manual';
+				$options['sweeper_tasks'] = $plugin_options['sweeper_tasks'];
+			}
+			$options['unapproved_comments_checked'] = true;
+			$hasChanges = true;
+		}
+
 		foreach ( $plugin_options as $option => $default ) {
 			// The option already exists
 			if ( isset( $options[$option] ) ) {

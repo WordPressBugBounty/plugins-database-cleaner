@@ -107,7 +107,7 @@ class Meow_DBCLNR_Items {
     ], [
       'item' => 'comments_unapproved_comments',
       'name' => 'Unapproved',
-      'clean_style' => 'auto',
+      'clean_style' => 'manual',
       'info' => 'Maybe you could check why they are not approved. They are usually safe to delete.',
       'infoType' => 'info'
     ], [

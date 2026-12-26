@@ -8,6 +8,7 @@ class Meow_DBCLNR_Support_Core {
     new Meow_DBCLNR_Support_Actions_Scheduler();
     new Meow_DBCLNR_Support_Litespeed();
     new Meow_DBCLNR_Support_MeowApps();
+    new Meow_DBCLNR_Support_Families( dirname( __FILE__ ) . '/families.csv' );
 
     // WordPress Data
     add_filter( 'dbclnr_table_to_plugin', array( $this, 'core_table_to_plugin' ), 10, 1 );

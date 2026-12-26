@@ -454,6 +454,24 @@ class Meow_DBCLNR_Rest
 		], 200 );
 	}
 
+	// With the Undo, what is deleted from the tabs is kept first. Null without it: it goes for good.
+	private function clean_kept( $request, $label, $part ) {
+		$cleaner = Meow_DBCLNR_Cleaner::make( $this->core );
+		if ( !$cleaner->keeps() || $request->get_param( 'for_good' ) ) {
+			return null;
+		}
+		$problem = $cleaner->problem( [ $part ] );
+		if ( $problem ) {
+			return [ 'state' => 'cannot_keep', 'why' => $problem ];
+		}
+		$batch = $cleaner->start( $label, [ $part ] );
+		return $cleaner->summary( $cleaner->step( $batch['id'], 8 ) );
+	}
+
+	private function label_for( $names, $many ) {
+		return count( $names ) === 1 ? (string)reset( $names ) : sprintf( $many, number_format_i18n( count( $names ) ) );
+	}
+
 	function rest_delete_options( $request ) {
 		$params = $request->get_json_params();
 		$option_name = isset( $params['item'] ) ? [ $params['item'] ] : null;
@@ -480,6 +498,10 @@ class Meow_DBCLNR_Rest
 			}
 		}
 		try {
+			$cleanup = $this->clean_kept( $request, $this->label_for( $option_names, __( '%s options', 'database-cleaner' ) ), [ 'kind' => 'option', 'names' => array_values( $option_names ) ] );
+			if ( $cleanup ) {
+				return new WP_REST_Response( [ 'success' => true, 'data' => [ 'cleanup' => $cleanup, 'finished' => true, 'data' => [] ] ], 200 );
+			}
 			$result = $this->admin->delete_options( $option_names );
 			foreach ( $option_names as $name ) {
 				$this->core->log("✅ Deleted option '{$name}'");
@@ -602,6 +624,10 @@ class Meow_DBCLNR_Rest
 		}
 
 		try {
+			$cleanup = $this->clean_kept( $request, $this->label_for( array_unique( array_column( $list, 'meta_key' ) ), __( '%s metadata', 'database-cleaner' ) ), [ 'kind' => 'metadata', 'table' => $table, 'ids' => array_values( $ids ) ] );
+			if ( $cleanup ) {
+				return new WP_REST_Response( [ 'success' => true, 'data' => [ 'cleanup' => $cleanup, 'finished' => true, 'data' => [] ] ], 200 );
+			}
 			$result = $this->admin->delete_metadata( $table, $ids );
 			foreach ( $ids as $id ) {
 				$this->core->log("✅ Deleted metadata id (in {$table} ): '{$id}'");
@@ -650,6 +676,11 @@ class Meow_DBCLNR_Rest
 			}
 		}
 		try {
+			$names = array_values( array_unique( array_column( $crons, 'name' ) ) );
+			$cleanup = $this->clean_kept( $request, $this->label_for( $names, __( '%s cron jobs', 'database-cleaner' ) ), [ 'kind' => 'cron', 'names' => $names ] );
+			if ( $cleanup ) {
+				return new WP_REST_Response( [ 'success' => true, 'data' => [ 'cleanup' => $cleanup, 'finished' => true, 'data' => $this->add_cron_info( $this->core->format_cron_info( get_option( 'cron' ) ) ) ] ], 200 );
+			}
 			$deleted_count = 0;
 			foreach ( $crons as $cron ) {
 				$result = $this->core->remove_cron_entry( $cron['name'], $cron['args'] );
@@ -800,6 +831,10 @@ class Meow_DBCLNR_Rest
 			], 400 );
 		}
 		try {
+			$cleanup = $this->clean_kept( $request, $this->label_for( $tables, __( '%s tables', 'database-cleaner' ) ), [ 'kind' => 'table', 'names' => array_values( $tables ) ] );
+			if ( $cleanup ) {
+				return new WP_REST_Response( [ 'success' => true, 'data' => [ 'cleanup' => $cleanup, 'finished' => true, 'data' => [] ] ], 200 );
+			}
 			$failed = [];
 			foreach ( $tables as $table ) {
 				$result = $this->admin->delete_table( $table );
@@ -1158,55 +1193,35 @@ class Meow_DBCLNR_Rest
 		return $auto_clean_items;
 	}
 
-	protected function add_table_info_data ( $list ) {
-		$data = array();
-		foreach ( $list as $item ) {
-			$data[] = array_merge( $item, [
-				'info' => apply_filters( 'dbclnr_check_table_info', $item['table'], null )
-			] );
+	// Who each item belongs to, if that plugin is still here, and if it can go: the same answer as on
+	// the dashboard.
+	private function add_info( $list, $kind, $key ) {
+		$owners = new Meow_DBCLNR_Owners( $this->core, $this->core->support );
+		$infos = $owners->infos( $kind, array_column( $list, $key ) );
+		foreach ( $list as $i => &$item ) {
+			$item['info'] = $infos[$i];
 		}
+		return $list;
+	}
 
-		return $data;
+	protected function add_table_info_data ( $list ) {
+		return $this->add_info( array_values( $list ), 'table', 'table' );
 	}
 
 	protected function add_post_type_info_data( $list ) {
-		$data = array();
-		foreach ( $list as $item ) {
-			$data[] = array_merge( $item, [
-				'info' => apply_filters( 'dbclnr_check_post_type_info', $item['name'], null )
-			] );
-		}
-
-		return $data;
+		return $this->add_info( array_values( $list ), 'post_type', 'name' );
 	}
 
 	protected function add_option_info( $list ) {
-		$data = array();
-		foreach ( $list as $item ) {
-			$data[] = array_merge( $item, [
-				'info' => apply_filters( 'dbclnr_check_option_info', $item['option_name'], null )
-			] );
-		}
-		return $data;
+		return $this->add_info( array_values( $list ), 'option', 'option_name' );
 	}
 
 	protected function add_cron_info( $list ) {
-		$data = array();
-		foreach ( $list as $jobs ) {
-			$data[] = array_merge( $jobs, [
-				'info' => apply_filters( 'dbclnr_check_cron_info', $jobs['cron_name'], null )
-			] );
-		}
-		return $data;
+		return $this->add_info( array_values( $list ), 'cron', 'cron_name' );
 	}
+
 	protected function add_metadata_info( $list ) {
-		$data = array();
-		foreach ( $list as $item ) {
-			$data[] = array_merge( $item, [
-				'info' => apply_filters( 'dbclnr_check_metadata_info', $item['meta_key'], null )
-			] );
-		}
-		return $data;
+		return $this->add_info( array_values( $list ), 'metadata', 'meta_key' );
 	}
 
 	protected function is_finished( $affected ) {
