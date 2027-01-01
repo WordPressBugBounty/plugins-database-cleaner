@@ -10,7 +10,7 @@ class Meow_DBCLNR_Code
 {
 	const OPTION = 'dbclnr_code_index';
 	const TRIES = 'dbclnr_code_tries';
-	const VERSION = 1;
+	const VERSION = 2;
 
 	// Cleaners know the names of everybody, that doesn't make them the owners.
 	static private $ignored = [ 'database-cleaner', 'database-cleaner-pro', 'advanced-database-cleaner', 'wp-optimize', 'plugins-garbage-collector', 'wp-sweep' ];
@@ -22,6 +22,7 @@ class Meow_DBCLNR_Code
 
 	private $folders = null;
 	private $found = null;
+	private $certain = null;
 
 	// [ key => [ 'path' =>, 'version' => ] ]. $folders comes from Owners::installed().
 	public function __construct( $folders ) {
@@ -29,11 +30,28 @@ class Meow_DBCLNR_Code
 	}
 
 	private function load() {
+		$this->forget_huge();
 		$index = get_option( self::OPTION );
+		// The first version is the same, without the names which stand for many.
+		if ( is_array( $index ) && ( $index['version'] ?? 0 ) === 1 ) { $index['version'] = self::VERSION; }
 		if ( !is_array( $index ) || ( $index['version'] ?? 0 ) !== self::VERSION ) {
 			$index = [ 'version' => self::VERSION, 'found' => [], 'looked' => [], 'now' => [], 'done' => [], 'round' => [], 'file' => 0 ];
 		}
 		return $index;
+	}
+
+	// Before the names were folded, this could weigh 13 MB, and seven times more once loaded: loading it
+	// is already too much for some servers.
+	private function forget_huge() {
+		global $wpdb;
+		static $is_checked = false;
+		if ( $is_checked ) { return; }
+		$is_checked = true;
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT LENGTH(option_value) AS bytes, LEFT(option_value, 40) AS start FROM $wpdb->options WHERE option_name = %s", self::OPTION ) );
+		if ( $row && $row->bytes > 3 * MB_IN_BYTES && strpos( $row->start, '"version";i:1;' ) ) {
+			delete_option( self::OPTION );
+			delete_option( self::TRIES );
+		}
 	}
 
 	private function signature( $folder ) {
@@ -49,6 +67,18 @@ class Meow_DBCLNR_Code
 			if ( $scores ) { $found[$name] = $scores; }
 		}
 		return $this->found = $found;
+	}
+
+	// The folders with this name in their code. The tabs ask for real names, and many of them can be
+	// one here (see Meow_DBCLNR_Names).
+	public function readers( $name ) {
+		$found = $this->found();
+		return $found[$name] ?? $found[ Meow_DBCLNR_Names::fold( $name ) ] ?? [];
+	}
+
+	public function is_certain( $name ) {
+		$this->certain = $this->certain ?? array_flip( $this->certain() );
+		return isset( $this->certain[$name] ) || isset( $this->certain[ Meow_DBCLNR_Names::fold( $name ) ] );
 	}
 
 	// Until a folder is read, any name could be in it, so 'finished' is false after an update too.
@@ -121,7 +151,7 @@ class Meow_DBCLNR_Code
 		$index['done'] = array_intersect_key( $index['done'], $this->folders );
 		update_option( self::OPTION, $index, false );
 		delete_option( self::TRIES );
-		$this->found = null;
+		$this->found = $this->certain = null;
 		return $this->progress( $names );
 	}
 
@@ -161,6 +191,11 @@ class Meow_DBCLNR_Code
 		};
 		if ( preg_match_all( '/[\'"`}> ](_?[a-zA-Z0-9][\w\-.]{2,190})(?=[\'"`{ ;(])/', $code, $matches ) ) {
 			$words = array_count_values( $matches[1] );
+			// "step_12" in the code is one of "step_…".
+			foreach ( $words as $word => $times ) {
+				$fold = strpbrk( (string)$word, '0123456789' ) ? Meow_DBCLNR_Names::fold( $word ) : $word;
+				if ( $fold !== $word && isset( $wanted[$fold] ) ) { $words[$fold] = ( $words[$fold] ?? 0 ) + $times; }
+			}
 			foreach ( array_intersect_key( $words, $wanted ) as $name => $times ) {
 				// A plain word like "color" is in every plugin: it only counts where WordPress is asked for it.
 				if ( strpbrk( trim( $name, '_-.' ), '_-.' ) || preg_match( self::CALLS . preg_quote( $name, '/' ) . '[\'"]/', $code ) ) {

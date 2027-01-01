@@ -7,6 +7,7 @@ class Meow_DBCLNR_Dashboard
 	private $admin = null;
 	private $owners = null;
 	private $cleaner = null;
+	private $more = 0; // Names which are too many to be shown.
 	private $namespace = 'database-cleaner/v1';
 
 	public function __construct( $core, $admin ) {
@@ -53,6 +54,8 @@ class Meow_DBCLNR_Dashboard
 	private function things() {
 		global $wpdb;
 		$things = [];
+		$this->more = 0;
+		wp_raise_memory_limit( 'admin' );
 		// See get_tables_size() for the cache of MySQL 8.
 		$expiry = $wpdb->get_row( "SHOW SESSION VARIABLES LIKE 'information_schema_stats_expiry'" );
 		if ( $expiry ) { $wpdb->query( 'SET SESSION information_schema_stats_expiry = 0' ); }
@@ -63,10 +66,12 @@ class Meow_DBCLNR_Dashboard
 			if ( $table['name'] === $wpdb->prefix . 'dbclnr_undo_tmp' || !$this->admin->can_access_table( $table['name'] ) ) { continue; }
 			$things[] = [ 'kind' => 'table', 'name' => $table['name'], 'bytes' => (int)$table['bytes'], 'rows' => (int)$table['total'] ];
 		}
-		foreach ( $wpdb->get_results( "SELECT option_name AS name, LENGTH(option_value) AS bytes, autoload FROM $wpdb->options
-			WHERE option_name NOT LIKE '\\_transient\\_%' AND option_name NOT LIKE '\\_site\\_transient\\_%' AND option_name NOT LIKE 'dbclnr\\_undo\\_%'", ARRAY_A ) as $option ) {
-			$things[] = [ 'kind' => 'option', 'name' => $option['name'], 'bytes' => (int)$option['bytes'],
-				'autoload' => in_array( $option['autoload'], [ 'yes', 'on', 'auto', 'auto-on' ], true ) ];
+		list( $options, $this->more ) = Meow_DBCLNR_Names::lines( "SELECT option_name, 1, LENGTH(option_value), IF(autoload IN ('yes', 'on', 'auto', 'auto-on'), LENGTH(option_value) + 1, 0) FROM $wpdb->options
+			WHERE option_name NOT LIKE '\\_transient\\_%' AND option_name NOT LIKE '\\_site\\_transient\\_%' AND option_name NOT LIKE 'dbclnr\\_undo\\_%' ORDER BY option_name" );
+		foreach ( $options as $option ) {
+			// One more byte in the query, so that an empty option can be loaded too.
+			$loaded = max( 0, $option['loaded'] - 1 );
+			$things[] = [ 'kind' => 'option', 'autoload' => $option['loaded'] > 0, 'loaded' => $loaded ] + array_diff_key( $option, [ 'rows' => 1 ] );
 		}
 		$hooks = [];
 		foreach ( _get_cron_array() ?: [] as $jobs ) { $hooks = array_merge( $hooks, array_keys( $jobs ) ); }
@@ -78,8 +83,10 @@ class Meow_DBCLNR_Dashboard
 		}
 		// On a network, the users belong to every site.
 		foreach ( $this->core->can_access_network() ? [ 'postmeta', 'usermeta' ] : [ 'postmeta' ] as $table ) {
-			foreach ( $wpdb->get_results( "SELECT meta_key AS name, COUNT(*) AS total, SUM(LENGTH(meta_value)) AS bytes FROM {$wpdb->$table} WHERE meta_key <> '' GROUP BY meta_key", ARRAY_A ) as $meta ) {
-				$things[] = [ 'kind' => 'metadata', 'name' => (string)$meta['name'], 'bytes' => (int)$meta['bytes'], 'rows' => (int)$meta['total'], 'in' => $table ];
+			list( $metas, $more ) = Meow_DBCLNR_Names::lines( "SELECT meta_key, COUNT(*), SUM(LENGTH(meta_value)), 0 FROM {$wpdb->$table} WHERE meta_key <> '' GROUP BY meta_key ORDER BY meta_key" );
+			$this->more += $more;
+			foreach ( $metas as $meta ) {
+				$things[] = [ 'kind' => 'metadata', 'in' => $table ] + array_diff_key( $meta, [ 'loaded' => 1 ] );
 			}
 		}
 		return $things;
@@ -103,7 +110,7 @@ class Meow_DBCLNR_Dashboard
 			$unknown = $thing['verdict'] === 'unknown';
 			$key = $unknown ? '?' . $this->start_of( $this->owners->bare( $thing ) ) : $thing['owner'];
 			if ( !isset( $groups[$key] ) ) {
-				$groups[$key] = [ 'key' => $key, 'name' => $unknown ? substr( $key, 1 ) : '', 'verdict' => 'unknown', 'presence' => null, 'bytes' => 0, 'autoload' => 0, 'pro' => 0, 'counts' => [], 'items' => [] ];
+				$groups[$key] = [ 'key' => $key, 'name' => $unknown ? substr( $key, 1 ) : '', 'verdict' => 'unknown', 'presence' => null, 'bytes' => 0, 'autoload' => 0, 'pro' => 0, 'total' => 0, 'counts' => [], 'items' => [] ];
 			}
 			$group = &$groups[$key];
 			// The strongest answer speaks for the owner: one thing in use, and it is in use.
@@ -115,10 +122,12 @@ class Meow_DBCLNR_Dashboard
 			}
 			// Options and metadata are inside WordPress' tables, which already count for WordPress.
 			$group['bytes'] += $thing['bytes'];
-			$group['autoload'] += !empty( $thing['autoload'] ) ? $thing['bytes'] : 0;
-			$group['pro'] += !empty( $thing['pro'] ) ? 1 : 0;
-			$group['counts'][ $thing['kind'] ] = ( $group['counts'][ $thing['kind'] ] ?? 0 ) + 1;
-			$group['items'][] = array_filter( array_diff_key( $thing, [ 'owner' => 1, 'name' => 1, 'bytes' => 1 ] ) ) + [ 'name' => $thing['name'], 'bytes' => $thing['bytes'] ];
+			$group['autoload'] += $thing['loaded'] ?? 0;
+			$many = $thing['many'] ?? 1;
+			$group['total'] += $many;
+			$group['pro'] += !empty( $thing['pro'] ) ? $many : 0;
+			$group['counts'][ $thing['kind'] ] = ( $group['counts'][ $thing['kind'] ] ?? 0 ) + $many;
+			$group['items'][] = array_filter( array_diff_key( $thing, [ 'owner' => 1, 'name' => 1, 'bytes' => 1, 'loaded' => 1, 'sample' => 1 ] ) ) + [ 'name' => $thing['name'], 'bytes' => $thing['bytes'] ];
 			unset( $group );
 		}
 		$inside = 0;
@@ -144,19 +153,20 @@ class Meow_DBCLNR_Dashboard
 		$reading = $this->owners->code()->progress( $this->names( $things ) );
 		$things = $this->owners->describe_all( $things );
 		$groups = $this->groups( $things );
-		$autoload = $named = 0;
+		$autoload = $named = $total = 0;
 		foreach ( $things as $thing ) {
-			$autoload += !empty( $thing['autoload'] ) ? $thing['bytes'] : 0;
-			$named += $thing['verdict'] !== 'unknown' ? 1 : 0;
+			$autoload += $thing['loaded'] ?? 0;
+			$total += $thing['many'] ?? 1;
+			$named += $thing['verdict'] !== 'unknown' ? $thing['many'] ?? 1 : 0;
 		}
 		foreach ( $groups as &$group ) {
-			$group['total'] = count( $group['items'] );
+			$group['lines'] = count( $group['items'] );
 			// Nobody reads 600 lines of what must stay: get_owner() gives them when asked.
 			if ( $group['verdict'] !== 'leftover' ) { $group['items'] = $group['verdict'] === 'unknown' ? array_slice( $group['items'], 0, 200 ) : []; }
 		}
 		return [
 			'size' => array_sum( array_map( function ( $thing ) { return $thing['kind'] === 'table' ? $thing['bytes'] : 0; }, $things ) ),
-			'autoload' => $autoload, 'things' => count( $things ), 'named' => $named,
+			'autoload' => $autoload, 'things' => $total + $this->more, 'named' => $named, 'more' => $this->more,
 			'groups' => $groups, 'reading' => $reading,
 			'undo' => $this->get_undo(),
 			'registered' => $this->admin->is_registered(),
@@ -231,9 +241,8 @@ class Meow_DBCLNR_Dashboard
 		// What WordPress leaves behind has its own rules: no need to look for the owner of everything.
 		$is_simple = !array_filter( (array)$parts, function ( $part ) { return ( $part['kind'] ?? '' ) !== 'entries'; } );
 		$things = $is_simple ? [] : $this->things();
-		$certain = array_flip( $this->owners->code()->certain() );
 		$known = [];
-		foreach ( $this->owners->describe_all( $things ) as $thing ) { $known[ $thing['kind'] ][ $thing['name'] ] = $thing; }
+		foreach ( $this->owners->describe_all( $things ) as $thing ) { $known[ $thing['kind'] ][ $thing['name'] ][] = $thing; }
 		$checked = [];
 		foreach ( (array)$parts as $part ) {
 			$kind = $part['kind'] ?? '';
@@ -250,23 +259,37 @@ class Meow_DBCLNR_Dashboard
 			}
 			$names = [];
 			foreach ( array_unique( array_map( 'strval', $part['names'] ) ) as $name ) {
-				$thing = $known[$kind][$name] ?? null;
-				if ( !$thing ) { continue; } // Gone since the screen was shown.
-				$valid = $kind === 'table' ? $this->admin->valid_deletable_table_name( $name ) : ( $kind === 'metadata' || strpos( $name, 'dbclnr_' ) !== 0 );
-				if ( !$valid || $thing['verdict'] === 'keep' || $thing['owner'] === 'elsewhere' || $thing['owner'] === 'wordpress' ) {
-					throw new Exception( sprintf( __( '%s is in use, so it was not cleaned.', 'database-cleaner' ), $name ) );
+				// Nothing: it is gone since the screen was shown. Two: posts and users can have the same metadata.
+				foreach ( $known[$kind][$name] ?? [] as $thing ) {
+					$valid = $kind === 'table' ? $this->admin->valid_deletable_table_name( $name ) : ( $kind === 'metadata' || strpos( $name, 'dbclnr_' ) !== 0 );
+					if ( !$valid || $thing['verdict'] === 'keep' || $thing['owner'] === 'elsewhere' || $thing['owner'] === 'wordpress' ) {
+						throw new Exception( sprintf( __( '%s is in use, so it was not cleaned.', 'database-cleaner' ), $name ) );
+					}
+					if ( !$this->owners->code()->is_certain( $this->owners->bare( $thing ) ) ) {
+						throw new Exception( __( 'Your plugins are still being read. Wait until it is done, so that nothing in use is cleaned.', 'database-cleaner' ) );
+					}
+					$in = $thing['in'] ?? '';
+					$names[$in] = array_merge( $names[$in] ?? [], empty( $thing['many'] ) ? [ $name ] : $this->members( $thing ) );
 				}
-				if ( !isset( $certain[ $this->owners->bare( $thing ) ] ) ) {
-					throw new Exception( __( 'Your plugins are still being read. Wait until it is done, so that nothing in use is cleaned.', 'database-cleaner' ) );
-				}
-				$names[ $thing['in'] ?? '' ][] = $name;
 			}
-			foreach ( $names as $in => $list ) {
+			foreach ( array_filter( $names ) as $in => $list ) {
 				$checked[] = $kind === 'metadata' ? [ 'kind' => 'meta', 'in' => $in, 'names' => $list ] : [ 'kind' => $kind, 'names' => $list ];
 			}
 		}
 		if ( !$checked ) { throw new Exception( __( 'There is nothing left to clean here.', 'database-cleaner' ) ); }
 		return $checked;
+	}
+
+	// The real names behind a line which stands for many. The line got its answer from one of them, so
+	// the owner of each one is looked for again: what is in use stays. A huge family takes several cleanups.
+	private function members( $thing ) {
+		global $wpdb;
+		$is_option = $thing['kind'] === 'option';
+		$names = Meow_DBCLNR_Names::members( $is_option ? $wpdb->options : $wpdb->{ $thing['in'] }, $is_option ? 'option_name' : 'meta_key', $thing['name'], 5000 );
+		return array_values( array_filter( $names, function ( $name ) use ( $thing ) {
+			$answer = $this->owners->describe( $thing['kind'], $name );
+			return $answer['verdict'] === $thing['verdict'] && $answer['owner'] === $thing['owner'];
+		} ) );
 	}
 
 	private function clean( $request ) {

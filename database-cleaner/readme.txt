@@ -5,7 +5,7 @@ Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.2
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,6 +57,11 @@ I'm open to feedback and would be thrilled to discuss how Database Cleaner can b
 6. Clean up scheduled tasks left behind by plugins you no longer use.
 
 == Changelog ==
+
+= 1.7.0 (2027/01/01) =
+* Update: Load each list only when its tab is opened, making the dashboard lighter and faster.
+* Fix: Dashboard running out of memory on sites with a huge number of metadata names.
+* Fix: Database size not showing when permalinks are set to Plain.
 
 = 1.5.2 (2026/12/26) =
 * Add: Dashboard: New overview with one shape for each plugin or theme, plus a size chart.

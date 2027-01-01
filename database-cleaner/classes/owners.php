@@ -15,7 +15,6 @@ class Meow_DBCLNR_Owners
 	private $installed = null;
 	private $code = null;
 	private $traces = null;
-	private $certain = null;
 	private $names = [];
 
 	public function __construct( $core, $support ) {
@@ -112,7 +111,7 @@ class Meow_DBCLNR_Owners
 			$presence = $there['status'] === 'ok' ? 'off' : 'gone';
 			$claim = $there;
 		}
-		$readers = $this->code()->found()[$name] ?? [];
+		$readers = $this->code()->readers( $name );
 		$how = $claim['how'] ?? 'list';
 
 		// A library or a brand behind many plugins, like Freemius: we can't tell which one uses it.
@@ -163,7 +162,7 @@ class Meow_DBCLNR_Owners
 				$thing += [ 'owner' => 'elsewhere', 'presence' => 'shared', 'verdict' => 'careful', 'how' => 'prefix', 'also' => null ];
 				continue;
 			}
-			$thing += $this->describe( $thing['kind'], $this->bare( $thing ) );
+			$thing += $this->describe( $thing['kind'], $thing['sample'] ?? $this->bare( $thing ) );
 		}
 		return $things;
 	}
@@ -175,8 +174,7 @@ class Meow_DBCLNR_Owners
 		foreach ( $this->describe_all( array_map( function ( $name ) use ( $kind ) { return [ 'kind' => $kind, 'name' => (string)$name ]; }, $names ) ) as $thing ) {
 			$info = apply_filters( "dbclnr_check_{$kind}_info", $thing['name'], null );
 			if ( $thing['verdict'] === 'leftover' ) {
-				$this->certain = $this->certain ?? array_flip( $this->code()->certain() );
-				$info['pending'] = !isset( $this->certain[ $this->bare( $thing ) ] );
+				$info['pending'] = !$this->code()->is_certain( $this->bare( $thing ) );
 			}
 			$is_pending = !empty( $info['pending'] );
 			$info['verdict'] = $is_pending ? 'unknown' : $thing['verdict'];
